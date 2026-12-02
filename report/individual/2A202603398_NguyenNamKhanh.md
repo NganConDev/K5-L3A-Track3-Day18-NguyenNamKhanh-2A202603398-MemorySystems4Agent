@@ -2,9 +2,9 @@
 
 ## Thông tin và cách tái hiện
 
-- Họ và tên: [điền họ tên]
-- MSSV: [điền MSSV]
-- Link repo và commit code đã chạy: [điền link/commit]
+- Họ và tên: Nguyễn Nam Khánh
+- MSSV: 2A202603398
+- Link repo và commit code đã chạy:https://github.com/NganConDev/K5-L3A-Track3-Day18-NguyenNamKhanh-2A202603398-MemorySystems4Agent.git
 - Python, hệ điều hành, lệnh cài đặt và chạy: [điền môi trường thực tế]
 
 Đổi tên file thành `MSSV_HoTen.md`. Các ô dưới đây là chỗ học viên điền; chưa có số liệu chạy bài trong template.
