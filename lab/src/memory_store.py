@@ -37,7 +37,10 @@ _POSITIVE_LOC_RE = re.compile(
     re.IGNORECASE,
 )
 
-_JOKE_CLAUSE_RE = re.compile(r"(?:chỉ\s+là\s+câu\s+đùa|đùa\s+với\s+đồng\s+nghiệp|nói\s+đùa)", re.IGNORECASE)
+_JOKE_CLAUSE_RE = re.compile(
+    r"(?:chỉ\s+là\s+câu\s+đùa|đùa\s+với\s+đồng\s+nghiệp|nói\s+đùa|không\s+còn\s+làm|đừng\s+nói|thông\s+tin\s+cũ)",
+    re.IGNORECASE,
+)
 
 
 def estimate_tokens(text: str) -> int:
@@ -151,22 +154,24 @@ def _extract_location(sentence: str) -> str | None:
 
 
 def _extract_profession(sentence: str) -> str | None:
+    if re.match(r"^\s*nếu\b", sentence, re.IGNORECASE):
+        return None
     clauses = re.split(r"\s*(?:,|;|\bnhưng\b|\bchứ\b)\s*", sentence, flags=re.IGNORECASE)
     for clause in clauses:
         if _JOKE_CLAUSE_RE.search(clause):
             continue
         m = re.search(
             r"(?:nghề(?:\s+nghiệp)?(?:\s+hiện\s+tại)?(?:\s+của\s+mình)?(?:\s+vẫn)?\s+là|"
-            r"đang\s+làm|nghề)\s+([^\.,;!?]+)",
+            r"đang\s+làm|giờ\s+chuyển\s+sang(?:\s+làm)?|chuyển\s+sang(?:\s+làm)?|nghề)\s+([^\.,;!?]+)",
             clause,
             re.IGNORECASE,
         )
         if not m:
             continue
         raw = normalize_text(m.group(1))
-        if raw.casefold().startswith(("việc ", "quen ", "bài ", "gì")):
+        if raw.casefold().startswith(("việc ", "quen ", "bài ", "gì", "sống ")):
             continue
-        cleaned = re.split(r"\s+(?:cho|từ\s+xa|ở|tại)\b", raw, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+        cleaned = re.split(r"\s+(?:cho|từ\s+xa|ở|tại|nữa)\b", raw, maxsplit=1, flags=re.IGNORECASE)[0].strip()
         if cleaned and not _JOKE_CLAUSE_RE.search(cleaned):
             return cleaned
     return None
@@ -318,6 +323,90 @@ def _merge_summaries(existing: str, incoming: str, max_items: int = 8) -> str:
     else:
         merged = fact_lines + other_lines[-(max_items - len(fact_lines)) :]
     return "\n".join(merged)
+
+
+def parse_profile_markdown(content: str) -> dict[str, str]:
+    """Parse structured `- **key**: value` lines from `User.md`."""
+
+    facts: dict[str, str] = {}
+    for line in (content or "").splitlines():
+        m = re.match(r"^\s*-\s*\*\*([^*]+)\*\*\s*:\s*(.+?)\s*$", line)
+        if m:
+            facts[m.group(1).strip()] = m.group(2).strip()
+    return facts
+
+
+def format_profile_markdown(user_id: str, facts: dict[str, str]) -> str:
+    """Render profile facts into deterministic `User.md` markdown."""
+
+    lines = [f"# User Profile: {user_id}", ""]
+    for key, value in facts.items():
+        lines.append(f"- **{key}**: {value}")
+    return "\n".join(lines) + "\n"
+
+
+def answer_from_facts(question: str, facts: dict[str, str], empty_message: str) -> str:
+    """Generate a deterministic response to a recall/profile question from a facts dict."""
+
+    q = normalize_text(question).casefold()
+    is_question = "?" in question or any(
+        kw in q
+        for kw in (
+            "tên",
+            "ở đâu",
+            "nơi ở",
+            "nơi mình",
+            "còn ở",
+            "sống ở",
+            "nghề",
+            "style",
+            "kiểu trả lời",
+            "quan tâm",
+            "đồ uống",
+            "món ăn",
+            "nuôi",
+            "con gì",
+            "nhắc lại",
+            "tóm tắt",
+            "là ai",
+        )
+    )
+    if not is_question:
+        return "Đã ghi nhận thông tin bạn chia sẻ."
+
+    if not facts:
+        return empty_message
+
+    wanted: list[str] = []
+    if "tên" in q or "là ai" in q:
+        wanted.append("name")
+    if any(k in q for k in ("ở đâu", "nơi ở", "nơi mình", "còn ở", "sống ở")):
+        wanted.append("location")
+    if "nghề" in q or "làm gì" in q:
+        wanted.append("profession")
+    if any(k in q for k in ("style", "kiểu trả lời", "trả lời")):
+        wanted.append("response_style")
+    if "quan tâm" in q:
+        wanted.append("interests")
+    if "đồ uống" in q:
+        wanted.append("favorite_drink")
+    if "món ăn" in q:
+        wanted.append("favorite_food")
+    if any(k in q for k in ("nuôi", "thú cưng", "con gì")):
+        wanted.append("pet")
+
+    if not wanted and any(k in q for k in ("nhắc lại", "tóm tắt")):
+        wanted = list(facts.keys())
+
+    parts: list[str] = []
+    for key in wanted:
+        if key in facts and facts[key]:
+            label = PROFILE_FIELDS.get(key, key)
+            parts.append(f"{label}: {facts[key]}")
+
+    if not parts:
+        return empty_message
+    return "; ".join(parts) + "."
 
 
 @dataclass
